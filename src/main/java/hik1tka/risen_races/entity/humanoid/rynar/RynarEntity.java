@@ -7,6 +7,7 @@ import hik1tka.risen_races.entity.humanoid.data.ProfessionDefinition;
 import hik1tka.risen_races.util.IGenderedEntity;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityTypeBuilder;
 import net.minecraft.entity.*;
+import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.passive.PassiveEntity;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.Registries;
@@ -119,6 +120,66 @@ public class RynarEntity extends HumanoidEntity implements IGenderedEntity {
     @Override
     public boolean canBreedWith(PassiveEntity other) {
         return this.canBreedWithGendered(other);
+    }
+
+    /**
+     * Той самий принцип, що в HumanEntity.damage() - смертельний удар
+     * зомбі дає шанс конвертації в ZombifiedRynarEntity замість звичайної
+     * смерті, замість звичайної смерті, залежно від складності (як
+     * зараження жителя у ваніллі): легка 0%, середня 50%, складна 100%.
+     *
+     * На відміну від HumanEntity тут НЕМА біомних підваріантів (кадавр/
+     * утопець) - Ринар завжди йде в один ZOMBIFIED_RYNAR, тому й
+     * ZombieVariantHelper тут не потрібен.
+     */
+    @Override
+    public boolean damage(DamageSource source, float amount) {
+        if (!this.getWorld().isClient
+                && amount >= this.getHealth()
+                && source.getAttacker() instanceof net.minecraft.entity.mob.ZombieEntity
+                && this.getWorld() instanceof net.minecraft.server.world.ServerWorld serverWorld) {
+
+            float chance = getZombificationChance(serverWorld.getDifficulty());
+            if (this.random.nextFloat() < chance) {
+                tryZombify(serverWorld);
+                return true; // "пошкодження оброблено" - справжньої смерті не відбувається
+            }
+            // не пощастило - ринар помирає як зазвичай, падаємо в super.damage() нижче
+        }
+        return super.damage(source, amount);
+    }
+
+    private static float getZombificationChance(net.minecraft.world.Difficulty difficulty) {
+        return switch (difficulty) {
+            case PEACEFUL, EASY -> 0.0f;
+            case NORMAL -> 0.5f;
+            case HARD -> 1.0f;
+        };
+    }
+
+    private void tryZombify(net.minecraft.server.world.ServerWorld world) {
+        hik1tka.risen_races.entity.zombie.ZombifiedRynarEntity zombie =
+                hik1tka.risen_races.entity.zombie.ZombifiedRynarEntity.ZOMBIFIED_RYNAR.create(world);
+        if (zombie == null) return;
+
+        zombie.refreshPositionAndAngles(this.getX(), this.getY(), this.getZ(), this.getYaw(), this.getPitch());
+        // Той самий рядок, якого свого часу бракувало в HumanEntity - без
+        // нього дитина-ринар, перетворюючись, ставала б дорослим зомбі
+        // (неправильний скейл моделі й звуковий пітч).
+        zombie.setBaby(this.isBaby());
+
+        net.minecraft.nbt.NbtCompound memory = new net.minecraft.nbt.NbtCompound();
+        memory.putBoolean("WasFemale", this.isFemale());
+        memory.putString("Profession", this.getProfession());
+        memory.putBoolean("IsBaby", this.isBaby());
+        memory.putString("StoredName", this.hasCustomName() ? this.getCustomName().getString() : "");
+
+        zombie.setFemale(this.isFemale());
+        zombie.setProfession(this.getProfession());
+        zombie.setNpcMemory(memory);
+
+        world.spawnEntity(zombie);
+        this.discard();
     }
 
     /** Зберігає стан у NBT. */
