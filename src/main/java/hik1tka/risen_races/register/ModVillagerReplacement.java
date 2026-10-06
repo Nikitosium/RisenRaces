@@ -1,5 +1,6 @@
 package hik1tka.risen_races.register;
 
+import hik1tka.risen_races.entity.humanoid.HumanoidType;
 import hik1tka.risen_races.entity.humanoid.rynar.RynarEntity;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
@@ -24,6 +25,7 @@ public class ModVillagerReplacement {
 
             rynar.refreshPositionAndAngles(entity.getX(), entity.getY(), entity.getZ(),
                     entity.getYaw(), entity.getPitch());
+            rynar.setHumanoidType(HumanoidType.fromBiome(world.getBiome(entity.getBlockPos())));
 
             entity.discard();
             world.spawnEntity(rynar);

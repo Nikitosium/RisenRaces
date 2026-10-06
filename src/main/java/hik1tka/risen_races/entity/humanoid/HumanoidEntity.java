@@ -9,7 +9,9 @@ import hik1tka.risen_races.entity.humanoid.goal.PanicUntilSafeGoal;
 import hik1tka.risen_races.entity.humanoid.goal.PickUpFoodGoal;
 import hik1tka.risen_races.entity.humanoid.goal.RizenPiglinDefenseGoal;
 import hik1tka.risen_races.util.VillageCapacityHelper;
+import net.minecraft.entity.EntityData;
 import net.minecraft.entity.EntityType;
+import net.minecraft.entity.SpawnReason;
 
 import net.minecraft.entity.ai.goal.*;
 import net.minecraft.entity.data.DataTracker;
@@ -31,6 +33,8 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.poi.PointOfInterestStorage;
+import net.minecraft.world.LocalDifficulty;
+import net.minecraft.world.ServerWorldAccess;
 
 import net.minecraft.village.TradeOfferList;
 import net.minecraft.world.World;
@@ -38,6 +42,7 @@ import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 public abstract class HumanoidEntity extends MerchantEntity {
 
@@ -47,6 +52,8 @@ public abstract class HumanoidEntity extends MerchantEntity {
             DataTracker.registerData(HumanoidEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
     private static final TrackedData<String> PROFESSION =
             DataTracker.registerData(HumanoidEntity.class, TrackedDataHandlerRegistry.STRING);
+    private static final TrackedData<Byte> HUMANOID_TYPE =
+            DataTracker.registerData(HumanoidEntity.class, TrackedDataHandlerRegistry.BYTE);
 
     public static final int INVENTORY_SIZE = 8;
     private final SimpleInventory inventory = new SimpleInventory(INVENTORY_SIZE);
@@ -86,6 +93,9 @@ public abstract class HumanoidEntity extends MerchantEntity {
 
     private long nextPendingBirthTick = -1L;
 
+    @Nullable
+    private UUID pendingPartnerUuid;
+
     public HumanoidEntity(EntityType<? extends MerchantEntity> entityType, World world) {
         super(entityType, world);
     }
@@ -112,6 +122,14 @@ public abstract class HumanoidEntity extends MerchantEntity {
 
         this.dataTracker.startTracking(IS_FEMALE, false);
         this.dataTracker.startTracking(PROFESSION, "none");
+        this.dataTracker.startTracking(HUMANOID_TYPE, HumanoidType.PLAINS.getId());
+    }
+
+    @Override
+    public EntityData initialize(ServerWorldAccess world, LocalDifficulty difficulty, SpawnReason spawnReason,
+                                 @Nullable EntityData entityData, @Nullable NbtCompound entityNbt) {
+        this.setHumanoidType(HumanoidType.fromBiome(world.getBiome(this.getBlockPos())));
+        return super.initialize(world, difficulty, spawnReason, entityData, entityNbt);
     }
 
     /** Повертає поточне значення властивості. */
@@ -320,6 +338,14 @@ public abstract class HumanoidEntity extends MerchantEntity {
         this.dataTracker.set(RACE, race.ordinal());
     }
 
+    public HumanoidType getHumanoidType() {
+        return HumanoidType.fromId(this.dataTracker.get(HUMANOID_TYPE));
+    }
+
+    public void setHumanoidType(HumanoidType humanoidType) {
+        this.dataTracker.set(HUMANOID_TYPE, humanoidType.getId());
+    }
+
     /** Перевіряє поточну умову. */
     public boolean isFemale() {
         return this.dataTracker.get(IS_FEMALE);
@@ -371,7 +397,7 @@ public abstract class HumanoidEntity extends MerchantEntity {
         int babyCount = VillageCapacityHelper.capBabyCount(this, requestedBabies);
 
         for (int i = 0; i < babyCount; i++) {
-            spawnOneBaby(serverWorld);
+            spawnOneBaby(serverWorld, partner);
         }
 
         this.resetBreedingCooldown();
@@ -382,7 +408,7 @@ public abstract class HumanoidEntity extends MerchantEntity {
 
 
 
-            queuePendingBabies(shortfall);
+            queuePendingBabies(shortfall, partner);
 
 
 
@@ -396,12 +422,15 @@ public abstract class HumanoidEntity extends MerchantEntity {
         }
     }
 
-    private void spawnOneBaby(ServerWorld serverWorld) {
+    private void spawnOneBaby(ServerWorld serverWorld, @Nullable HumanoidEntity partner) {
         HumanoidEntity baby = (HumanoidEntity) getType().create(serverWorld);
         if (baby == null) return;
 
         baby.setRace(this.getRace());
         baby.setFemale(this.random.nextBoolean());
+        baby.setHumanoidType(partner != null && this.random.nextBoolean()
+                ? partner.getHumanoidType()
+                : this.getHumanoidType());
 
         baby.setBreedingAge(-24000);
 
@@ -413,9 +442,10 @@ public abstract class HumanoidEntity extends MerchantEntity {
         serverWorld.spawnEntityAndPassengers(baby);
     }
 
-    private void queuePendingBabies(int count) {
+    private void queuePendingBabies(int count, HumanoidEntity partner) {
         boolean wasEmpty = this.pendingBabies <= 0;
         this.pendingBabies += count;
+        this.pendingPartnerUuid = partner.getUuid();
         if (wasEmpty) {
             scheduleNextPendingBirthAttempt(true);
         }
@@ -505,6 +535,10 @@ public abstract class HumanoidEntity extends MerchantEntity {
         if (pendingBabies > 0) {
             nbt.putLong("NextPendingBirthTick", nextPendingBirthTick);
         }
+        if (pendingPartnerUuid != null) {
+            nbt.putUuid("PendingPartnerUuid", pendingPartnerUuid);
+        }
+        nbt.putByte("HumanoidType", getHumanoidType().getId());
         nbt.putString("Profession", getProfession());
         if (jobSite != null) {
             nbt.put("JobSite", net.minecraft.nbt.NbtHelper.fromBlockPos(jobSite));
@@ -530,6 +564,9 @@ public abstract class HumanoidEntity extends MerchantEntity {
         if (nbt.contains("IsFemale")) {
             setFemale(nbt.getBoolean("IsFemale"));
         }
+        if (nbt.contains("HumanoidType")) {
+            setHumanoidType(HumanoidType.fromId(nbt.getByte("HumanoidType")));
+        }
         if (nbt.contains("Profession")) {
             setProfession(nbt.getString("Profession"));
         }
@@ -541,6 +578,9 @@ public abstract class HumanoidEntity extends MerchantEntity {
         this.nextPendingBirthTick = this.pendingBabies > 0 && nbt.contains("NextPendingBirthTick")
                 ? nbt.getLong("NextPendingBirthTick")
                 : -1L;
+        this.pendingPartnerUuid = nbt.containsUuid("PendingPartnerUuid")
+                ? nbt.getUuid("PendingPartnerUuid")
+                : null;
 
         if (nbt.contains("HumanoidInventory")) {
             net.minecraft.util.collection.DefaultedList<ItemStack> items =
@@ -564,7 +604,14 @@ public abstract class HumanoidEntity extends MerchantEntity {
             if (pendingBabies > 0 && getWorld() instanceof ServerWorld pendingBirthWorld
                     && getWorld().getTime() >= nextPendingBirthTick) {
                 if (VillageCapacityHelper.getAvailableRoom(this) > 0) {
-                    spawnOneBaby(pendingBirthWorld);
+                    HumanoidEntity partner = null;
+                    if (pendingPartnerUuid != null) {
+                        net.minecraft.entity.Entity entity = pendingBirthWorld.getEntity(pendingPartnerUuid);
+                        if (entity instanceof HumanoidEntity humanoid && humanoid.isAlive()) {
+                            partner = humanoid;
+                        }
+                    }
+                    spawnOneBaby(pendingBirthWorld, partner);
                     pendingBabies--;
 
 
@@ -573,6 +620,7 @@ public abstract class HumanoidEntity extends MerchantEntity {
                         scheduleNextPendingBirthAttempt(true);
                     } else {
                         nextPendingBirthTick = -1L;
+                        pendingPartnerUuid = null;
                     }
                 } else {
 
