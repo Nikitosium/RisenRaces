@@ -1,5 +1,6 @@
 package hik1tka.risen_races.entity.humanoid;
 
+import hik1tka.risen_races.entity.humanoid.component.HumanoidInventoryComponent;
 import hik1tka.risen_races.entity.humanoid.data.HumanoidData;
 import hik1tka.risen_races.entity.humanoid.data.ProfessionDefinition;
 import hik1tka.risen_races.entity.humanoid.goal.AcquireProfessionGoal;
@@ -23,11 +24,9 @@ import net.minecraft.entity.mob.HostileEntity;
 import net.minecraft.entity.passive.MerchantEntity;
 
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.inventory.Inventories;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvent;
@@ -39,7 +38,6 @@ import net.minecraft.world.World;
 
 import org.jetbrains.annotations.Nullable;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 public abstract class HumanoidEntity extends MerchantEntity {
@@ -53,34 +51,16 @@ public abstract class HumanoidEntity extends MerchantEntity {
     private static final TrackedData<Byte> HUMANOID_TYPE =
             DataTracker.registerData(HumanoidEntity.class, TrackedDataHandlerRegistry.BYTE);
 
-    public static final int INVENTORY_SIZE = 8;
-    private final SimpleInventory inventory = new SimpleInventory(INVENTORY_SIZE);
+    public static final int INVENTORY_SIZE = HumanoidInventoryComponent.INVENTORY_SIZE;
+    public static final int BREEDING_FOOD_REQUIREMENT =
+            HumanoidInventoryComponent.BREEDING_FOOD_REQUIREMENT;
 
-    private record FoodInfo(int points, int babies) {}
+    private final HumanoidInventoryComponent inventory = new HumanoidInventoryComponent();
 
-    private static final Map<Item, FoodInfo> BREEDING_FOOD_VALUES = Map.ofEntries(
-            Map.entry(Items.BREAD, new FoodInfo(4, 1)),
-            Map.entry(Items.POTATO, new FoodInfo(1, 1)),
-            Map.entry(Items.CARROT, new FoodInfo(1, 1)),
-            Map.entry(Items.BEETROOT, new FoodInfo(1, 1)),
-            Map.entry(Items.CHICKEN, new FoodInfo(6, 1)),
-            Map.entry(Items.COOKED_CHICKEN, new FoodInfo(12, 1)),
-            Map.entry(Items.BEEF, new FoodInfo(12, 1)),
-            Map.entry(Items.COOKED_BEEF, new FoodInfo(24, 2)),
-            Map.entry(Items.PORKCHOP, new FoodInfo(12, 1)),
-            Map.entry(Items.COOKED_PORKCHOP, new FoodInfo(24, 2)),
-            Map.entry(Items.PUMPKIN_PIE, new FoodInfo(12, 1)),
-            Map.entry(Items.GOLDEN_CARROT, new FoodInfo(32, 3)),
-            Map.entry(Items.GOLDEN_APPLE, new FoodInfo(32, 3)),
-            Map.entry(Items.ENCHANTED_GOLDEN_APPLE, new FoodInfo(48, 4))
-    );
-
-    /** Перевіряє поточну умову. */
+    /** Перевіряє, чи є предмет їжею для розмноження. */
     public static boolean isBreedingFood(Item item) {
-        return BREEDING_FOOD_VALUES.containsKey(item);
+        return HumanoidInventoryComponent.isBreedingFood(item);
     }
-
-    public static final int BREEDING_FOOD_REQUIREMENT = 12;
 
     @Nullable
     private BlockPos jobSite;
@@ -181,9 +161,9 @@ public abstract class HumanoidEntity extends MerchantEntity {
         return List.of();
     }
 
-    /** Повертає поточне значення властивості. */
+    /** Повертає внутрішній інвентар гуманоїда. */
     public SimpleInventory getInventory() {
-        return this.inventory;
+        return this.inventory.getInventory();
     }
 
     /** Перевіряє поточну умову. */
@@ -192,54 +172,25 @@ public abstract class HumanoidEntity extends MerchantEntity {
         return true;
     }
 
-    /** Перевіряє поточну умову. */
+    /** Перевіряє, чи може гуманоїд підібрати цей предмет. */
     @Override
     public boolean canGather(ItemStack stack) {
-
-
-        if (!isBreedingFood(stack.getItem())) {
-            return false;
-        }
-        for (int i = 0; i < inventory.size(); i++) {
-            ItemStack slot = inventory.getStack(i);
-            if (slot.isEmpty()) {
-                return true;
-            }
-            if (ItemStack.canCombine(slot, stack) && slot.getCount() < slot.getMaxCount()) {
-                return true;
-            }
-        }
-        return false;
+        return inventory.canGather(stack);
     }
 
-    /** Виконує дію компонента. */
+    /** Підбирає предмет у внутрішній інвентар. */
     @Override
     protected void loot(net.minecraft.entity.ItemEntity item) {
-
         ItemStack stack = item.getStack();
         if (!canGather(stack)) {
             return;
         }
-        int pickedUp = 0;
-        for (int i = 0; i < inventory.size() && !stack.isEmpty(); i++) {
-            ItemStack slot = inventory.getStack(i);
-            if (slot.isEmpty()) {
-                int amount = stack.getCount();
-                inventory.setStack(i, stack.split(amount));
-                pickedUp += amount;
-            } else if (ItemStack.canCombine(slot, stack)) {
-                int space = slot.getMaxCount() - slot.getCount();
-                int amount = Math.min(space, stack.getCount());
-                if (amount > 0) {
-                    slot.increment(amount);
-                    stack.decrement(amount);
-                    pickedUp += amount;
-                }
-            }
-        }
+
+        int pickedUp = inventory.pickup(stack);
         if (pickedUp > 0) {
             this.sendPickup(item, pickedUp);
         }
+
         if (stack.isEmpty()) {
             item.discard();
         } else {
@@ -247,87 +198,34 @@ public abstract class HumanoidEntity extends MerchantEntity {
         }
     }
 
-    /** Повертає поточне значення властивості. */
+    /** Повертає сумарну поживну цінність їжі в інвентарі. */
     public int getFoodValueInInventory() {
-        int total = 0;
-        for (int i = 0; i < inventory.size(); i++) {
-            ItemStack stack = inventory.getStack(i);
-            FoodInfo info = BREEDING_FOOD_VALUES.get(stack.getItem());
-            if (info != null) {
-                total += info.points() * stack.getCount();
-            }
-        }
-        return total;
+        return inventory.getFoodValue();
     }
 
-    /** Перевіряє поточну умову. */
+    /** Перевіряє, чи достатньо їжі для розмноження. */
     public boolean hasEnoughFoodToBreed() {
-        return getFoodValueInInventory() >= BREEDING_FOOD_REQUIREMENT;
+        return inventory.hasEnoughFood();
     }
 
-    /** Повертає поточне значення властивості. */
+    /** Повертає кількість одиниць їжі в інвентарі. */
     public int getTotalFoodItemCount() {
-        int total = 0;
-        for (int i = 0; i < inventory.size(); i++) {
-            ItemStack stack = inventory.getStack(i);
-            if (isBreedingFood(stack.getItem())) {
-                total += stack.getCount();
-            }
-        }
-        return total;
+        return inventory.getTotalFoodItemCount();
     }
 
-    /** Виконує дію компонента. */
+    /** Приймає подаровану їжу; повертає залишок, який не помістився. */
     public ItemStack receiveFoodGift(ItemStack stack) {
-        for (int i = 0; i < inventory.size() && !stack.isEmpty(); i++) {
-            ItemStack slot = inventory.getStack(i);
-            if (slot.isEmpty()) {
-                inventory.setStack(i, stack.split(stack.getCount()));
-            } else if (ItemStack.canCombine(slot, stack)) {
-                int space = slot.getMaxCount() - slot.getCount();
-                int amount = Math.min(space, stack.getCount());
-                if (amount > 0) {
-                    slot.increment(amount);
-                    stack.decrement(amount);
-                }
-            }
-        }
-        return stack;
+        return inventory.receiveFoodGift(stack);
     }
 
-    /** Виконує дію компонента. */
+    /** Передає один предмет їжі іншому гуманоїду. */
     public boolean shareOneFoodItemWith(HumanoidEntity other) {
-        for (int i = 0; i < inventory.size(); i++) {
-            ItemStack stack = inventory.getStack(i);
-            if (isBreedingFood(stack.getItem()) && stack.getCount() >= 2) {
-                ItemStack gift = stack.copy();
-                gift.setCount(1);
-                ItemStack leftover = other.receiveFoodGift(gift);
-                if (leftover.isEmpty()) {
-                    stack.decrement(1);
-                    return true;
-                }
-            }
-        }
-        return false;
+        return inventory.shareOneFoodItemWith(other.inventory);
     }
 
+    /** Споживає їжу для розмноження та повертає кількість дитинчат. */
     private int consumeBreedingFoodAndGetBabies() {
-        int remaining = BREEDING_FOOD_REQUIREMENT;
-        int bestBabies = 1;
-        for (int i = 0; i < inventory.size() && remaining > 0; i++) {
-            ItemStack stack = inventory.getStack(i);
-            FoodInfo info = BREEDING_FOOD_VALUES.get(stack.getItem());
-            if (info == null || stack.isEmpty()) {
-                continue;
-            }
-            while (remaining > 0 && !stack.isEmpty()) {
-                stack.decrement(1);
-                remaining -= info.points();
-                bestBabies = Math.max(bestBabies, info.babies());
-            }
-        }
-        return bestBabies;
+        return inventory.consumeBreedingFoodAndGetBabies();
     }
 
     /** Повертає поточне значення властивості. */
@@ -551,14 +449,7 @@ public abstract class HumanoidEntity extends MerchantEntity {
             nbt.put("JobSite", net.minecraft.nbt.NbtHelper.fromBlockPos(jobSite));
         }
 
-        net.minecraft.util.collection.DefaultedList<ItemStack> items =
-                net.minecraft.util.collection.DefaultedList.ofSize(INVENTORY_SIZE, ItemStack.EMPTY);
-        for (int i = 0; i < INVENTORY_SIZE; i++) {
-            items.set(i, inventory.getStack(i));
-        }
-        NbtCompound inventoryNbt = new NbtCompound();
-        Inventories.writeNbt(inventoryNbt, items);
-        nbt.put("HumanoidInventory", inventoryNbt);
+        nbt.put("HumanoidInventory", inventory.writeNbt());
     }
 
     /** Відновлює стан з NBT. */
@@ -593,12 +484,7 @@ public abstract class HumanoidEntity extends MerchantEntity {
                 : null;
 
         if (nbt.contains("HumanoidInventory")) {
-            net.minecraft.util.collection.DefaultedList<ItemStack> items =
-                    net.minecraft.util.collection.DefaultedList.ofSize(INVENTORY_SIZE, ItemStack.EMPTY);
-            Inventories.readNbt(nbt.getCompound("HumanoidInventory"), items);
-            for (int i = 0; i < items.size(); i++) {
-                inventory.setStack(i, items.get(i));
-            }
+            inventory.readNbt(nbt.getCompound("HumanoidInventory"));
         }
     }
 
