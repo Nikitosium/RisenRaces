@@ -24,6 +24,36 @@ public enum HumanoidType {
         return id;
     }
 
+    /** Груба температурна група типу. Болото і рівнини вважаються помірними. */
+    public enum Temperature {
+        HOT, COLD, TEMPERATE
+    }
+
+    public Temperature getTemperature() {
+        return switch (this) {
+            case DESERT, SAVANNA, JUNGLE -> Temperature.HOT;
+            case SNOW, TAIGA -> Temperature.COLD;
+            case PLAINS, SWAMP -> Temperature.TEMPERATE;
+        };
+    }
+
+    /**
+     * Чи має істота цього типу змінити тип, опинившись у біомі типу {@code local}.
+     * Змінюється лише коли місцевий біом жаркий або холодний, а тип істоти іншої
+     * температури: холод <-> спека, а також помірний (рівнини, болото) -> жаркий/холодний.
+     * Рівнини й болото як місцевий біом нікого не змінюють, тож рівнини <-> болото не міняється.
+     */
+    public boolean shouldAdaptTo(HumanoidType local) {
+        Temperature localTemperature = local.getTemperature();
+        if (localTemperature == Temperature.TEMPERATE) return false;
+        return this.getTemperature() != localTemperature;
+    }
+
+    /** Тип, який істота матиме в біомі типу {@code local}: місцевий, якщо треба адаптуватись, інакше свій. */
+    public HumanoidType adaptedTo(HumanoidType local) {
+        return shouldAdaptTo(local) ? local : this;
+    }
+
     public static HumanoidType fromId(byte id) {
         return switch (id) {
             case 1 -> DESERT;

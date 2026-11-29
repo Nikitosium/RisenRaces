@@ -7,21 +7,21 @@ import net.minecraft.util.Identifier;
 public enum HumanoidRace {
 
     HUMAN(
-            new Identifier("yourmod", "textures/entity/humanoid/human.png"),
+            new Identifier("risen_races", "textures/entity/humanoid/human.png"),
             SoundEvents.ENTITY_VILLAGER_AMBIENT,
             SoundEvents.ENTITY_VILLAGER_HURT,
             SoundEvents.ENTITY_VILLAGER_DEATH,
             DangerBehavior.FLEE
     ),
     RIZEN_PIGLIN(
-            new Identifier("yourmod", "textures/entity/humanoid/rizen_piglin.png"),
+            new Identifier("risen_races", "textures/entity/humanoid/rizen_piglin.png"),
             SoundEvents.ENTITY_PIGLIN_AMBIENT,
             SoundEvents.ENTITY_PIGLIN_HURT,
             SoundEvents.ENTITY_PIGLIN_DEATH,
             DangerBehavior.FIGHT
     ),
     RYNAR(
-            new Identifier("yourmod", "textures/entity/humanoid/rynar.png"),
+            new Identifier("risen_races", "textures/entity/humanoid/rynar.png"),
             SoundEvents.ENTITY_VILLAGER_AMBIENT,
             SoundEvents.ENTITY_VILLAGER_HURT,
             SoundEvents.ENTITY_VILLAGER_DEATH,
@@ -41,6 +41,22 @@ public enum HumanoidRace {
         this.hurtSound = hurtSound;
         this.deathSound = deathSound;
         this.dangerBehavior = dangerBehavior;
+    }
+
+    /** Безпечно знаходить расу за номером; при помилці повертає HUMAN. */
+    public static HumanoidRace fromOrdinal(int ordinal) {
+        HumanoidRace[] all = values();
+        return ordinal >= 0 && ordinal < all.length ? all[ordinal] : HUMAN;
+    }
+
+    /** Безпечно знаходить расу за назвою (без урахування регістру); при помилці повертає HUMAN. */
+    public static HumanoidRace fromName(String name) {
+        for (HumanoidRace race : values()) {
+            if (race.name().equalsIgnoreCase(name)) {
+                return race;
+            }
+        }
+        return HUMAN;
     }
 
     /** Повертає текстуру сутності. */

@@ -16,7 +16,7 @@ public class RisenRaces implements ModInitializer {
     /** Ініціалізує реєстри та обробники модуля. */
     @Override
     public void onInitialize() {
-        LOGGER.info(MOD_ID +"Mod has been initialised");
+        LOGGER.info(MOD_ID + " mod has been initialised");
 
         ModEffect.registerModEffect();
         ModEffect.registerEffects();

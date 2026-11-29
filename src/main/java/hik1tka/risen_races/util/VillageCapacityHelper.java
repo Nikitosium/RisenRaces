@@ -4,10 +4,12 @@ import hik1tka.risen_races.entity.humanoid.HumanoidEntity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.world.poi.PointOfInterestStorage;
 import net.minecraft.world.poi.PointOfInterestTypes;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -17,6 +19,15 @@ public class VillageCapacityHelper {
     private static final long NOON_TICK = 6000L;
 
     private static final Map<ServerWorld, Long> lastAnnouncedDay = new WeakHashMap<>();
+
+    /** Скільки тіків діє кеш вільного місця (40 тіків = 2 секунди). */
+    private static final long ROOM_CACHE_TTL_TICKS = 40L;
+    private static final int ROOM_CACHE_MAX_ENTRIES = 512;
+
+    private record RoomCacheKey(Class<?> type, int chunkX, int chunkZ) {}
+    private record RoomCacheEntry(long tick, int room) {}
+
+    private static final Map<ServerWorld, Map<RoomCacheKey, RoomCacheEntry>> roomCache = new WeakHashMap<>();
 
     /** Повертає поточне значення властивості. */
     public static int getAvailableRoom(HumanoidEntity self) {
@@ -36,9 +47,35 @@ public class VillageCapacityHelper {
         return (int) Math.max(0L, beds - population);
     }
 
+    /**
+     * Те саме, що getAvailableRoom, але результат на 2 секунди кешується для чанка.
+     * Використовується для частих перевірок (canStart). Точні рішення
+     * (скільки дітей народити) мають брати getAvailableRoom без кешу.
+     */
+    private static int getAvailableRoomCached(HumanoidEntity self) {
+        if (!(self.getWorld() instanceof ServerWorld world)) return Integer.MAX_VALUE;
+
+        long now = world.getTime();
+        BlockPos pos = self.getBlockPos();
+        RoomCacheKey key = new RoomCacheKey(self.getClass(), pos.getX() >> 4, pos.getZ() >> 4);
+
+        Map<RoomCacheKey, RoomCacheEntry> perWorld = roomCache.computeIfAbsent(world, w -> new HashMap<>());
+        RoomCacheEntry entry = perWorld.get(key);
+        if (entry != null && now - entry.tick() < ROOM_CACHE_TTL_TICKS) {
+            return entry.room();
+        }
+
+        int room = getAvailableRoom(self);
+        if (perWorld.size() >= ROOM_CACHE_MAX_ENTRIES) {
+            perWorld.clear();
+        }
+        perWorld.put(key, new RoomCacheEntry(now, room));
+        return room;
+    }
+
     /** Перевіряє поточну умову. */
     public static boolean hasRoomToBreed(HumanoidEntity self) {
-        int room = getAvailableRoom(self);
+        int room = getAvailableRoomCached(self);
         if (room > 0) return true;
 
         maybeAnnounce(self.getWorld(), -room + 1);

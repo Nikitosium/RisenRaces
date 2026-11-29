@@ -13,37 +13,54 @@ public class FindMateGoal extends Goal {
     private static final double SEARCH_RADIUS = 8.0D;
     private static final double BREED_DISTANCE_SQ = 3.0D * 3.0D;
 
+    /** Пауза (у тіках) після того, як у селі нема місця. */
+    private static final int NO_ROOM_COOLDOWN = 100;
+    /** Пауза (у тіках) після того, як поруч не знайшлося партнера. */
+    private static final int NO_PARTNER_COOLDOWN = 40;
+
     private final HumanoidEntity self;
     private HumanoidEntity target;
+    private int searchCooldown = 0;
 
     public FindMateGoal(HumanoidEntity self) {
         this.self = self;
         this.setControls(EnumSet.of(Control.MOVE));
     }
 
-    /** Перевіряє поточну умову. */
     @Override
     public boolean canStart() {
+        // canStart викликається майже щотіка, тому спершу найдешевші перевірки,
+        // а дорогі (пошук ліжок і сутностей) лише коли вони справді потрібні.
+        if (searchCooldown > 0) {
+            searchCooldown--;
+            return false;
+        }
         if (!self.isBreedingReady()) return false;
-        if (!VillageCapacityHelper.hasRoomToBreed(self)) return false;
+        if (!self.hasEnoughFoodToBreed()) return false;
+
+        if (!VillageCapacityHelper.hasRoomToBreed(self)) {
+            searchCooldown = NO_ROOM_COOLDOWN;
+            return false;
+        }
 
         Box box = self.getBoundingBox().expand(SEARCH_RADIUS);
         List<HumanoidEntity> candidates = self.getWorld().getEntitiesByClass(
                 HumanoidEntity.class, box, self::canBreedWith);
 
-        if (candidates.isEmpty()) return false;
+        if (candidates.isEmpty()) {
+            searchCooldown = NO_PARTNER_COOLDOWN;
+            return false;
+        }
 
         target = candidates.get(self.getRandom().nextInt(candidates.size()));
         return true;
     }
 
-    /** Виконує дію компонента. */
     @Override
     public boolean shouldContinue() {
         return target != null && target.isAlive() && self.canBreedWith(target) && self.isBreedingReady();
     }
 
-    /** Оновлює стан сутності щотік. */
     @Override
     public void tick() {
         if (target == null) return;
@@ -56,7 +73,6 @@ public class FindMateGoal extends Goal {
         }
     }
 
-    /** Виконує дію компонента. */
     @Override
     public void stop() {
         target = null;

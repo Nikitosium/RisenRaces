@@ -1,6 +1,8 @@
 package hik1tka.risen_races.entity.zombie;
 
 import hik1tka.risen_races.RisenRaces;
+import hik1tka.risen_races.entity.humanoid.HumanoidType;
+import hik1tka.risen_races.entity.zombie.goal.BabyMountGoal;
 import hik1tka.risen_races.entity.humanoid.HumanoidEntity;
 import hik1tka.risen_races.entity.humanoid.human.HumanEntity;
 import hik1tka.risen_races.util.NPCConstants;
@@ -44,6 +46,8 @@ public class ZombifiedHumanDrownedEntity extends DrownedEntity implements IZombi
             DataTracker.registerData(ZombifiedHumanDrownedEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
     private static final TrackedData<String> PROFESSION =
             DataTracker.registerData(ZombifiedHumanDrownedEntity.class, TrackedDataHandlerRegistry.STRING);
+    private static final TrackedData<Byte> HUMANOID_TYPE =
+            DataTracker.registerData(ZombifiedHumanDrownedEntity.class, TrackedDataHandlerRegistry.BYTE);
 
     private static final String[] PROFESSION_POOL = {
             "farmer", "butcher", "shepherd", "fisherman", "leatherworker", "cleric", "cartographer"
@@ -61,6 +65,13 @@ public class ZombifiedHumanDrownedEntity extends DrownedEntity implements IZombi
     public static DefaultAttributeContainer.Builder createZombifiedHumanDrownedAttributes() {
         return ZombieEntity.createZombieAttributes()
                 .add(EntityAttributes.ZOMBIE_SPAWN_REINFORCEMENTS, 0.0);
+    }
+
+    /** Дитина-зомбі може осідлати дрібних мобів та дорослих зомбі. */
+    @Override
+    protected void initGoals() {
+        super.initGoals();
+        this.goalSelector.add(3, new BabyMountGoal(this));
     }
 
     /** Повертає поточне значення властивості. */
@@ -87,6 +98,7 @@ public class ZombifiedHumanDrownedEntity extends DrownedEntity implements IZombi
         super.initDataTracker();
         this.dataTracker.startTracking(IS_FEMALE, false);
         this.dataTracker.startTracking(PROFESSION, "none");
+        this.dataTracker.startTracking(HUMANOID_TYPE, HumanoidType.PLAINS.getId());
     }
 
     /** Перевіряє поточну умову. */
@@ -113,6 +125,17 @@ public class ZombifiedHumanDrownedEntity extends DrownedEntity implements IZombi
         this.dataTracker.set(PROFESSION, profession);
     }
 
+    /** Тип (біомний вигляд) зомбі; береться від живої істоти при перетворенні. */
+    @Override
+    public HumanoidType getHumanoidType() {
+        return HumanoidType.fromId(this.dataTracker.get(HUMANOID_TYPE));
+    }
+
+    @Override
+    public void setHumanoidType(HumanoidType type) {
+        this.dataTracker.set(HUMANOID_TYPE, type.getId());
+    }
+
     /** Повертає поточне значення властивості. */
     @Nullable
     @Override
@@ -133,6 +156,8 @@ public class ZombifiedHumanDrownedEntity extends DrownedEntity implements IZombi
         setProfession(this.random.nextFloat() < UNEMPLOYED_CHANCE
                 ? "none"
                 : PROFESSION_POOL[this.random.nextInt(PROFESSION_POOL.length)]);
+        // Зомбі без живого "попередника" (природний спавн, заміна ванільних) беруть тип біому.
+        setHumanoidType(HumanoidType.fromBiome(this.getWorld().getBiome(this.getBlockPos())));
     }
 
     /** Зберігає стан у NBT. */
@@ -141,6 +166,7 @@ public class ZombifiedHumanDrownedEntity extends DrownedEntity implements IZombi
         super.writeCustomDataToNbt(nbt);
         nbt.putBoolean("RisenIsFemale", isFemale());
         nbt.putString("RisenProfession", getProfession());
+        nbt.putByte("RisenHumanoidType", getHumanoidType().getId());
         if (npcMemory != null) {
             nbt.put("MD_NPC_Memory", npcMemory);
         }
@@ -152,6 +178,7 @@ public class ZombifiedHumanDrownedEntity extends DrownedEntity implements IZombi
         super.readCustomDataFromNbt(nbt);
         if (nbt.contains("RisenIsFemale")) setFemale(nbt.getBoolean("RisenIsFemale"));
         if (nbt.contains("RisenProfession")) setProfession(nbt.getString("RisenProfession"));
+        if (nbt.contains("RisenHumanoidType")) setHumanoidType(HumanoidType.fromId(nbt.getByte("RisenHumanoidType")));
         if (nbt.contains("MD_NPC_Memory")) npcMemory = nbt.getCompound("MD_NPC_Memory");
     }
 
@@ -194,6 +221,7 @@ public class ZombifiedHumanDrownedEntity extends DrownedEntity implements IZombi
     protected HumanoidEntity createRestoredHuman(ServerWorld world) {
         HumanEntity human = HumanEntity.HUMAN.create(world);
         if (human == null) return null;
+        human.setHumanoidType(this.getHumanoidType());
 
         Random random = world.getRandom();
         if (npcMemory != null) {

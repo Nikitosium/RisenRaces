@@ -202,6 +202,8 @@ public class HumanEntity extends HumanoidEntity implements IGenderedEntity {
         if (zombie instanceof hik1tka.risen_races.entity.zombie.IZombifiedHuman carrier) {
             carrier.setFemale(this.isFemale());
             carrier.setProfession(this.getProfession());
+            // Тип переходить у зомбі як є: зомбі ніколи не змінюють свій тип.
+            carrier.setHumanoidType(this.getHumanoidType());
             carrier.setNpcMemory(memory);
         }
 

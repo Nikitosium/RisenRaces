@@ -176,6 +176,8 @@ public class RynarEntity extends HumanoidEntity implements IGenderedEntity {
 
         zombie.setFemale(this.isFemale());
         zombie.setProfession(this.getProfession());
+        // Тип переходить у зомбі як є: зомбі ніколи не змінюють свій тип.
+        zombie.setHumanoidType(this.getHumanoidType());
         zombie.setNpcMemory(memory);
 
         world.spawnEntity(zombie);

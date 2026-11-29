@@ -2,6 +2,7 @@ package hik1tka.risen_races.client.humanoid.human;
 
 import hik1tka.risen_races.client.humanoid.human.model.profession.hat.FarmerHatModel;
 import hik1tka.risen_races.client.humanoid.human.model.profession.hat.FishermanHatModel;
+import hik1tka.risen_races.client.humanoid.TypeLayerFeatureRenderer;
 import hik1tka.risen_races.entity.humanoid.human.HumanEntity;
 import hik1tka.risen_races.register.ModModelLayers;
 import net.minecraft.client.render.entity.EntityRendererFactory;
@@ -22,6 +23,8 @@ public class HumanEntityRender extends MobEntityRenderer<HumanEntity, PlayerEnti
         this.wideModel = this.model;
         this.slimModel = createModel(context.getPart(EntityModelLayers.PLAYER_SLIM), true);
 
+        // Шари: 1) основний скін (getTexture), 2) тип, 3) професія.
+        this.addFeature(new TypeLayerFeatureRenderer<>(this, "human"));
         this.addFeature(new NPCClothingFeatureRenderer(this));
 
         FarmerHatModel<HumanEntity> farmerHat = new FarmerHatModel<>(context.getPart(ModModelLayers.FARMER_HAT));

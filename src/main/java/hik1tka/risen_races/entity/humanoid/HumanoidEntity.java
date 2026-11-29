@@ -32,11 +32,9 @@ import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.poi.PointOfInterestStorage;
 import net.minecraft.world.LocalDifficulty;
 import net.minecraft.world.ServerWorldAccess;
 
-import net.minecraft.village.TradeOfferList;
 import net.minecraft.world.World;
 
 import org.jetbrains.annotations.Nullable;
@@ -90,6 +88,15 @@ public abstract class HumanoidEntity extends MerchantEntity {
     private int breedingCooldown = 0;
 
     private int pendingBabies = 0;
+
+    /** Скільки тіків треба пробути в "чужому" біомі, щоб змінити тип (400 тіків = 20 секунд). */
+    private static final int TYPE_ADAPTATION_TICKS = 400;
+    /** Як часто перевіряємо біом (раз на секунду). */
+    private static final int TYPE_ADAPTATION_CHECK_INTERVAL = 20;
+
+    @Nullable
+    private HumanoidType adaptationTarget;
+    private int adaptationTicks = 0;
 
     private long nextPendingBirthTick = -1L;
 
@@ -330,7 +337,7 @@ public abstract class HumanoidEntity extends MerchantEntity {
 
     /** Повертає поточне значення властивості. */
     public HumanoidRace getRace() {
-        return HumanoidRace.values()[this.dataTracker.get(RACE)];
+        return HumanoidRace.fromOrdinal(this.dataTracker.get(RACE));
     }
 
     /** Оновлює значення властивості. */
@@ -528,7 +535,7 @@ public abstract class HumanoidEntity extends MerchantEntity {
     @Override
     public void writeCustomDataToNbt(NbtCompound nbt) {
         super.writeCustomDataToNbt(nbt);
-        nbt.putInt("Race", getRace().ordinal());
+        nbt.putString("RaceName", getRace().name());
         nbt.putBoolean("IsFemale", isFemale());
         nbt.putInt("BreedingCooldown", breedingCooldown);
         nbt.putInt("PendingBabies", pendingBabies);
@@ -558,8 +565,11 @@ public abstract class HumanoidEntity extends MerchantEntity {
     @Override
     public void readCustomDataFromNbt(NbtCompound nbt) {
         super.readCustomDataFromNbt(nbt);
-        if (nbt.contains("Race")) {
-            setRace(HumanoidRace.values()[nbt.getInt("Race")]);
+        if (nbt.contains("RaceName", net.minecraft.nbt.NbtElement.STRING_TYPE)) {
+            setRace(HumanoidRace.fromName(nbt.getString("RaceName")));
+        } else if (nbt.contains("Race")) {
+            // Старі збереження: раса записана числом.
+            setRace(HumanoidRace.fromOrdinal(nbt.getInt("Race")));
         }
         if (nbt.contains("IsFemale")) {
             setFemale(nbt.getBoolean("IsFemale"));
@@ -601,6 +611,8 @@ public abstract class HumanoidEntity extends MerchantEntity {
                 breedingCooldown--;
             }
 
+            tickTypeAdaptation();
+
             if (pendingBabies > 0 && getWorld() instanceof ServerWorld pendingBirthWorld
                     && getWorld().getTime() >= nextPendingBirthTick) {
                 if (VillageCapacityHelper.getAvailableRoom(this) > 0) {
@@ -640,6 +652,36 @@ public abstract class HumanoidEntity extends MerchantEntity {
                     clearJobSite();
                 }
             }
+        }
+    }
+
+    /**
+     * Живі гуманоїди (люди, ринари, піглін) змінюють тип, якщо 20 секунд поспіль
+     * стоять у біомі протилежної температури (див. HumanoidType.shouldAdaptTo).
+     * Перевірка раз на секунду, зі зсувом за id сутності, щоб не всі працювали в один тік.
+     * Зомбі цього не роблять: їхній тип фіксується в момент перетворення.
+     */
+    private void tickTypeAdaptation() {
+        if ((this.age + this.getId()) % TYPE_ADAPTATION_CHECK_INTERVAL != 0) return;
+
+        HumanoidType local = HumanoidType.fromBiome(getWorld().getBiome(getBlockPos()));
+        if (!getHumanoidType().shouldAdaptTo(local)) {
+            adaptationTarget = null;
+            adaptationTicks = 0;
+            return;
+        }
+
+        if (adaptationTarget != local) {
+            // Місцевий тип змінився (наприклад, з савани в пустелю): відлік іде заново.
+            adaptationTarget = local;
+            adaptationTicks = 0;
+        }
+
+        adaptationTicks += TYPE_ADAPTATION_CHECK_INTERVAL;
+        if (adaptationTicks >= TYPE_ADAPTATION_TICKS) {
+            setHumanoidType(local);
+            adaptationTarget = null;
+            adaptationTicks = 0;
         }
     }
 

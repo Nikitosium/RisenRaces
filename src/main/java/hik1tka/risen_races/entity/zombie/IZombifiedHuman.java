@@ -1,5 +1,6 @@
 package hik1tka.risen_races.entity.zombie;
 
+import hik1tka.risen_races.entity.humanoid.HumanoidType;
 import net.minecraft.nbt.NbtCompound;
 import org.jetbrains.annotations.Nullable;
 
@@ -12,4 +13,6 @@ public interface IZombifiedHuman {
     void setNpcMemory(@Nullable NbtCompound memory);
     void rollRandomSpawnData();
     boolean isBaby();
+    HumanoidType getHumanoidType();
+    void setHumanoidType(HumanoidType type);
 }

@@ -1,5 +1,6 @@
 package hik1tka.risen_races.client.humanoid.piglin;
 
+import hik1tka.risen_races.client.humanoid.TypeLayerFeatureRenderer;
 import hik1tka.risen_races.client.humanoid.human.FarmerHatFeatureRenderer;
 import hik1tka.risen_races.client.humanoid.human.FishermanHatFeatureRenderer;
 import hik1tka.risen_races.client.humanoid.human.model.profession.hat.FarmerHatModel;
@@ -28,6 +29,8 @@ public class RisenPiglinEntityRender extends MobEntityRenderer<RisenPiglinEntity
         super(context, createMaleModel(context.getPart(EntityModelLayers.PIGLIN)), 0.3F);
         this.maleModel = (PiglinEntityModel<RisenPiglinEntity>) this.model;
         this.femaleModel = new RisenFemalePiglinModel<>(context.getPart(ModModelLayers.RISEN_PIGLIN_FEMALE));
+        // Шари: 1) основна текстура, 2) тип, 3) професія.
+        this.addFeature(new TypeLayerFeatureRenderer<>(this, "piglin"));
         this.addFeature(new RisenPiglinClothingFeatureRenderer(this));
         this.addFeature(new FarmerHatFeatureRenderer<>(this, new FarmerHatModel<>(context.getPart(ModModelLayers.FARMER_HAT))));
         this.addFeature(new FishermanHatFeatureRenderer<>(this, new FishermanHatModel<>(context.getPart(ModModelLayers.FISHERMAN_HAT))));
